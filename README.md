@@ -26,3 +26,11 @@ The full guide covers naming rules, recolouring, Nanite and writing your own sha
 |---|---|
 | `StudentKit/` | the pack: meshes (`.glb`), textures, `materials.json`, the import script, HLSL shaders and previews |
 | `tools/` | the Python generators that build the meshes and textures (`python3 tools/build_kit.py`; needs numpy and Pillow) |
+
+## Licence
+
+This pack is licensed under the **[Creative Commons Attribution 4.0 International licence (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**. The full text is in `LICENSE`.
+
+You may use, change and share it for anything, including commercial projects and coursework. The one condition is that you give credit, for example in your game's credits or README:
+
+> UE 5.9 Starter Pack by RLTeachGit (https://github.com/RLTeachGit/UE5.9-StarterPack), licensed under CC BY 4.0.

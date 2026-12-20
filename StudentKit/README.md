@@ -1,6 +1,6 @@
 # Student Kit: game-ready meshes and materials for UE5
 
-This pack has 66 static meshes, 26 PBR texture sets and 127 ready-made materials, including world-aligned and HLSL procedural materials for general use. Every piece is built to the standard Unreal grid (1 unit = 1 cm). You are free to use and modify it in class projects. Tested in **Unreal Engine 5.9**.
+This pack has 66 static meshes, 26 PBR texture sets and 127 ready-made materials, including world-aligned and HLSL procedural materials for general use. Every piece is built to the standard Unreal grid (1 unit = 1 cm). It is free to use and change under **CC BY 4.0**; just give credit (see [Licence](#licence)). Tested in **Unreal Engine 5.9**.
 
 ![Architecture](Previews/_Sheet_Architecture.png)
 ![Furniture](Previews/_Sheet_Furniture.png)
@@ -419,3 +419,11 @@ To add a generated mesh:
 2. Add one line to the `ASSETS` list, naming the folder it belongs in.
 
 Previews and contact sheets are rebuilt automatically.
+
+## Licence
+
+This pack is licensed under the **[Creative Commons Attribution 4.0 International licence (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**. The full text is in `LICENSE.txt`.
+
+You may use, change and share it for anything, including commercial projects and coursework. The one condition is that you give credit, for example in your game's credits or README:
+
+> UE 5.9 Starter Pack by RLTeachGit (https://github.com/RLTeachGit/UE5.9-StarterPack), licensed under CC BY 4.0.
