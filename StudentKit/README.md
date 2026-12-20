@@ -2,7 +2,7 @@
 
 **Author:** R Leinfellner
 
-This pack has 78 static meshes, 28 PBR texture sets and 147 ready-made materials, including world-aligned and HLSL procedural materials for general use. Every piece is built to the standard Unreal grid (1 unit = 1 cm). It is free to use and change under **CC BY 4.0**; just give credit (see [Licence](#licence)). Tested in **Unreal Engine 5.9**.
+This pack has 89 static meshes, 29 PBR texture sets and 154 ready-made materials, including world-aligned and HLSL procedural materials for general use. Every piece is built to the standard Unreal grid (1 unit = 1 cm). It is free to use and change under **CC BY 4.0**; just give credit (see [Licence](#licence)). Tested in **Unreal Engine 5.9**.
 
 ![Architecture](Previews/_Sheet_Architecture.png)
 ![Furniture](Previews/_Sheet_Furniture.png)
@@ -22,7 +22,9 @@ This pack has 78 static meshes, 28 PBR texture sets and 147 ready-made materials
 ![Vehicles](Previews/_Sheet_Props_Vehicles.png)
 ![Street](Previews/_Sheet_Environment_Street.png)
 ![Nature](Previews/_Sheet_Environment_Nature.png)
+![Fences](Previews/_Sheet_Environment_Fences.png)
 ![The street props rendered in UE 5.9](Previews/_UE_Street.png)
+![Rocks, tumbleweed and fences rendered in UE 5.9](Previews/_UE_Rocks.png)
 ![Material library](Previews/_Sheet_Materials.png)
 ![HLSL and world-aligned materials, rendered in UE 5.9](Previews/_UE_Materials.png)
 
@@ -55,8 +57,9 @@ StudentKit/
 ├── Meshes/
 │   ├── Architecture/Doors/        SM_Door_*        (frame + swinging leaf)
 │   ├── Architecture/Stairs/       SM_Stairs_*
-│   ├── Environment/Nature/        SM_Tree_*, SM_Bush_*
-│   ├── Environment/Street/        SM_Dumpster, SM_Bin_*, SM_Lamppost_*
+│   ├── Environment/Fences/        SM_Fence_*_200  (200 cm sections)
+│   ├── Environment/Nature/        SM_Tree_*, SM_Bush_*, SM_Rock_*, SM_Tumbleweed
+│   ├── Environment/Street/        SM_Dumpster, SM_Bin_*, SM_Lamppost_*, SM_Bench_*, SM_Cone_*
 │   ├── Furniture/Beds/            SM_Bed_*
 │   ├── Furniture/Chairs/          SM_Chair_*
 │   ├── Furniture/Desks/           SM_Desk_*
@@ -79,7 +82,7 @@ StudentKit/
 │   ├── Props/Vehicles/            SM_Car_*  (static prop cars)
 │   └── Props/Weapons/             SM_Weapon_Toy*  (toy blasters)
 ├── Textures/
-│   ├── Environment/Nature/        bark and leaves
+│   ├── Environment/Nature/        bark, leaves and rock
 │   ├── Surfaces/                  tiling materials (wood, steel, plastic, metal, fabric, cardboard, hazard stripes…)
 │   ├── Props/Coins/               coin and chip face artwork
 │   ├── Props/Drinks/              soda can label artwork
@@ -298,8 +301,13 @@ Like the health and ammo pickups, these are real-world size with the **pivot at 
 | `SM_Bin_Wheelie` | 67 × 81 × 105 | box | handle and wheels at the back; `MI_Plastic_Green` |
 | `SM_Lamppost_Street` | 600 tall, arm 200 | pole | arm points **+X**: rotate it to hang over the road |
 | `SM_Lamppost_Park` | 390 tall | pole | old-style lantern |
+| `SM_Bench_Park` | 180 × 61 × 86 | seat + back | wooden slats on iron ends; you sit facing **-Y** |
+| `SM_Bench_Simple` | 160 × 42 × 46 | box | backless: wooden top on two concrete blocks |
+| `SM_Cone_Traffic` | 38 × 38 × 71 | base + cone | two reflective bands |
+| `SM_Cone_Traffic_Small` | 24 × 24 × 45 | base + cone | one reflective band |
 
 - **Lamps:** both lamps use `MI_Light_Lamp`, which glows warm white. Set **Glow** to 0 for daytime.
+- **Cones:** the white bands (`MI_Reflective_White`) glow faintly, like reflective tape. Turn on **Simulate Physics** and they can be knocked over.
 - **Lighting a street:** the glow only makes the lamp look lit. To light the ground too, add a **Spot Light** (street) or **Point Light** (park) just under the lamp.
 
 ### Environment: nature
@@ -311,11 +319,35 @@ Like the health and ammo pickups, these are real-world size with the **pivot at 
 | `SM_Tree_Birch` | 372 × 300 × 704 | trunk only | slim white trunk |
 | `SM_Bush_Round` | 170 × 146 × 116 | box | round shrub |
 | `SM_Bush_Hedge` | 200 × 70 × 110 | box | trimmed hedge; place them every 200 cm along X for a long hedge |
+| `SM_Rock_Small` | about 49 × 42 × 39 | rounded | faceted low-poly stone |
+| `SM_Rock_Medium` | about 125 × 109 × 105 | rounded | boulder |
+| `SM_Rock_Large` | about 346 × 263 × 218 | rounded | big enough to use as cover |
+| `SM_Tumbleweed` | about 72 across | sphere | pivot at the **centre**; rolls with physics |
 
 - **Collision:** trees only block at the trunk, so players can walk under the branches. Bushes and hedges are solid.
 - **Seasons:** swap the leaves to `MI_Leaves_Autumn` for orange trees. `MI_Leaves_Green`, `_Dark` and `_Light` are the summer shades.
+- **Rocks:**
+  - The bottoms sit slightly below the pivot, so the rocks look settled into the ground.
+  - Rotate and scale them freely; the texture is projected per facet, so it never stretches.
+  - Colours: `MI_Rock_Grey`, `MI_Rock_Sand` (desert) or `MI_Rock_Dark`.
+- **Tumbleweed:**
+  - Tick **Simulate Physics** and push it with a force, or let wind blow it.
+  - Set the pivot's Z to about 36 cm so it rests on the ground.
 - **Bark:** comes in `MI_Bark_Brown` and `MI_Bark_Birch`.
 - **Forests:** these are solid stylised meshes, not foliage cards, so they're cheap to draw. For a whole forest, paint them with Unreal's **Foliage** tool (Shift+3). Turn on **Random Yaw** and a scale range of 0.8–1.2 so the trees don't all look identical.
+
+### Environment: fences
+
+| Mesh | Size (cm) | Collision | Notes |
+|---|---|---|---|
+| `SM_Fence_Picket_200` | 200 × 12 × 103 | box | white picket fence (`MI_Paint_White`) |
+| `SM_Fence_Panel_200` | 200 × 12 × 183 | box | tall closeboard privacy fence |
+| `SM_Fence_Railing_200` | 200 × 8 × 125 | box | black metal railing with spear tops |
+
+- **Pivot:** every section runs from **X = 0 to X = 200**, with its pivot at the left end on the ground.
+- **Long fences:** with grid snap on, place sections 200 cm apart along X.
+- **Posts:** each end has a half post. Where two sections meet they make one full post, and a corner works by rotating the next section 90° on the same point.
+- **Recolouring:** to paint the picket fence, swap `MI_Paint_White` for any `MI_Steel_Painted_*`.
 
 ## Changing colours and the look
 

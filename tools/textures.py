@@ -728,6 +728,22 @@ def foliage(rng):
     bc = np.repeat(g[..., None], 3, axis=-1)
     return dict(bc=bc, h=h, rough=rough, metal=np.zeros((N, N)), ao=ao, mask=np.ones((N, N)))
 
+def rock(rng):
+    """Weathered stone: large tonal patches, faint strata, cracks and lichen-free grit.
+    Tint mask = all (grey granite, sandstone, dark basalt)."""
+    big = fnoise(rng, 2.0)
+    mid = fnoise(rng, 1.3, hi=200)
+    grit = fnoise(rng, 0.5, hi=600)
+    strata = np.sin(np.linspace(0, 2 * math.pi * 9, N)[:, None] + fnoise(rng, 2.0) * 1.2) * np.ones((1, N))
+    crack = smoothstep(0.06, 0.0, np.abs(fnoise(rng, 1.6, hi=160)))
+    g = 0.68 + big * 0.06 + mid * 0.05 + grit * 0.04 + strata * 0.03
+    g = g * (1 - 0.45 * crack)
+    bc = np.repeat(np.clip(g, 0, 1)[..., None], 3, axis=-1)
+    h = big * 0.4 + mid * 0.25 + grit * 0.03 + strata * 0.05 - crack * 0.25
+    rough = np.clip(0.82 + grit * 0.04 + crack * 0.1, 0, 1)
+    return dict(bc=bc, h=h, rough=rough, metal=np.zeros((N, N)), ao=1 - crack * 0.4, mask=np.ones((N, N)))
+
+
 TEXTURE_SETS = {
     # name: (generator, normal strength, seed, folder under Textures/)
     "Wood_Oak": (wood, 6.0, 11, "Surfaces"),
@@ -751,6 +767,7 @@ TEXTURE_SETS = {
     "Carpet": (carpet, 2.0, 37, "Surfaces"),
     "Bark": (bark, 2.5, 38, "Environment/Nature"),
     "Foliage": (foliage, 2.0, 39, "Environment/Nature"),
+    "Rock": (rock, 3.0, 40, "Environment/Nature"),
     "Coin_Gold": (lambda rng: coin(rng, "gold", 2.6), 0.6, 18, "Props/Coins"),
     "Coin_Silver": (lambda rng: coin(rng, "silver", 2.4), 0.6, 19, "Props/Coins"),
     "CasinoChip": (casino_chip, 0.6, 20, "Props/Coins"),

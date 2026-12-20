@@ -4,11 +4,11 @@
 
 Game-ready meshes and materials for Unreal Engine 5 student projects. Everything is built to the Unreal grid (1 unit = 1 cm) and tested in **UE 5.9**.
 
-- **78 meshes:**
+- **89 meshes:**
   - doors, stairs and furniture
   - props: keys, coins, health, ammo, toy blasters, food and drink, terminals, buttons, exit signs, barrels, crates, cartoon dynamite and cars
-  - environment: trees, bushes, hedges, lampposts, a dumpster and a wheelie bin
-- **147 materials:**
+  - environment: trees, bushes, hedges, rocks, a tumbleweed, fences, benches, traffic cones, lampposts, a dumpster and a wheelie bin
+- **154 materials:**
   - tiling PBR surfaces
   - world-aligned (triplanar) versions for greyboxing
   - procedural HLSL shaders: grid, hologram and pulse glow

@@ -182,6 +182,32 @@ class Mesh:
         f += [(i, (i + 1) % seg, seg + (i + 1) % seg, seg + i) for i in range(seg)]
         self.col_hull(v, f)
 
+    def col_ellipsoid(self, centre, radii, seg=10, rings=6):
+        """Convex ellipsoid collision (rolling rocks / tumbleweed)."""
+        c, R = np.asarray(centre, float), np.asarray(radii, float)
+        v = [tuple(c + R * (0, 0, -1))]
+        for j in range(1, rings):
+            th = math.pi * j / rings - math.pi / 2
+            for i in range(seg):
+                ph = 2 * math.pi * i / seg
+                v.append(tuple(c + R * (math.cos(th) * math.cos(ph), math.cos(th) * math.sin(ph), math.sin(th))))
+        v.append(tuple(c + R * (0, 0, 1)))
+        top = len(v) - 1
+        ring = lambda j, i: 1 + (j - 1) * seg + i % seg
+        f = [(0, ring(1, i + 1), ring(1, i)) for i in range(seg)]
+        f += [(top, ring(rings - 1, i), ring(rings - 1, i + 1)) for i in range(seg)]
+        for j in range(1, rings - 1):
+            f += [(ring(j, i), ring(j, i + 1), ring(j + 1, i + 1), ring(j + 1, i)) for i in range(seg)]
+        self.col_hull(v, f)
+
+    def col_cone(self, r0, r1, z0, z1, seg=12):
+        """Convex upright frustum collision (traffic cones)."""
+        a = np.linspace(0, 2 * math.pi, seg, endpoint=False)
+        v = [(r0 * math.cos(t), r0 * math.sin(t), z0) for t in a] + [(r1 * math.cos(t), r1 * math.sin(t), z1) for t in a]
+        f = [list(range(seg)), list(range(seg, 2 * seg))]
+        f += [(i, (i + 1) % seg, seg + (i + 1) % seg, seg + i) for i in range(seg)]
+        self.col_hull(v, f)
+
     def tube(self, mat, pts, r, seg=10):
         """Smooth tube along a polyline (fuses, cables, pipes). Ends are capped."""
         pts = [np.asarray(q, float) for q in pts]
@@ -521,7 +547,7 @@ class Mesh:
                 p["I"] += list(t) if np.dot(g, nsum) >= 0 else [t[0], t[2], t[1]]
             vlen += seglen
 
-    def blob(self, mat, centre, radii, lump=0.12, nu=28, nv=16, freq=3.0):
+    def blob(self, mat, centre, radii, lump=0.12, nu=28, nv=16, freq=3.0, flat=False, z_floor=None, side_poles=False):
         """Lumpy ellipsoid (tree canopies, bushes): a UV sphere pushed in and out by
         smooth random waves. Smooth welded normals; UVs ~1 UV = 100 cm."""
         p = self._part(mat)
@@ -535,8 +561,13 @@ class Mesh:
             for i in range(nu + 1):
                 ph = 2 * math.pi * i / nu
                 d = np.array([math.cos(th) * math.cos(ph), math.cos(th) * math.sin(ph), math.sin(th)])
+                if side_poles:  # poles at +-Y instead of top/bottom (no spike on top of rocks)
+                    d = np.array([d[0], d[2], -d[1]])
                 k = 1 + lump * sum(math.sin(freq * float(np.dot(w, d)) + o) for w, o in waves) / 3
-                row.append(c + d * rad * k)
+                q = c + d * rad * k
+                if z_floor is not None:
+                    q[2] = max(q[2], z_floor)
+                row.append(q)
             rows.append(row)
         r_avg = float(rad.mean())
         base = len(p["P"])
@@ -568,6 +599,30 @@ class Mesh:
         for v in range(base, len(P)):
             n = acc.get(tuple(np.round(P[v], 3)), P[v] - c)
             p["N"][v] = n / (np.linalg.norm(n) + 1e-12)
+        if flat:  # faceted (rocks): every triangle gets its own vertices and face normal
+            new_i = p["I"][:]
+            start = None
+            for k in range(0, len(new_i), 3):
+                if new_i[k] >= base:
+                    start = k
+                    break
+            tris = [new_i[k:k + 3] for k in range(start, len(new_i), 3)]
+            PP, UU = p["P"][base:], p["UV"][base:]
+            del p["P"][base:], p["N"][base:], p["UV"][base:]
+            del p["I"][start:]
+            for t in tris:
+                a, b, cc = (PP[i - base] for i in t)
+                n = np.cross(b - a, cc - a)
+                n = n / (np.linalg.norm(n) + 1e-12)
+                k0 = len(p["P"])
+                ax = int(np.argmax(np.abs(n)))                       # planar UV per facet: no pinching
+                ua, ub = [j for j in range(3) if j != ax]
+                for i in t:
+                    q = PP[i - base]
+                    p["P"].append(q)
+                    p["N"].append(n)
+                    p["UV"].append((q[ua] / 100, q[ub] / 100))
+                p["I"] += [k0, k0 + 1, k0 + 2]
 
     def frustum(self, mat, bot, top):
         """Tapered box: bot = (x0, x1, y0, y1, z0), top = (x0, x1, y0, y1, z1)."""
@@ -2228,6 +2283,183 @@ def bush_hedge():
     return m
 
 
+# ---------------------------------------------------------------- environment: fences
+# Every section runs from X = 0 to X = 200 (pivot at the left end, on the ground) with a
+# half post at each end, so sections snapped end to end on the grid make one full post.
+
+def _half_posts(m, mat, w, h, cap=None):
+    for x0, x1 in ((0, w / 2), (200 - w / 2, 200)):
+        m.box(mat, (x0, -w / 2, 0), (x1, w / 2, h), grain=2)
+        if cap:
+            m.box(cap, (x0, -w / 2 - 1, h), (x1, w / 2 + 1, h + 3), grain=0)
+
+
+def fence_picket():
+    """White picket fence, 200 x 10 x 106 cm section."""
+    m = Mesh("SM_Fence_Picket_200", 150)
+    paint = "Paint_White"
+    _half_posts(m, paint, 10, 100, cap=paint)
+    for z in (25, 75):
+        m.box(paint, (5, 1, z - 4), (195, 4.5, z + 4), grain=0)
+    n = 15
+    step = 190 / n
+    for i in range(n):
+        x0 = 5 + i * step + 1.8
+        x1 = x0 + step - 3.6
+        xc = (x0 + x1) / 2
+        side_part(m, paint, [(x0, 6), (x1, 6), (x1, 92), (xc, 100), (x0, 92)], 2.0, y=-0.2, r=0.4)
+    m.col_box((0, -5, 0), (200, 5, 103))
+    return m
+
+
+def fence_panel():
+    """Closeboard wooden fence (privacy fence), 200 x 12 x 183 cm section."""
+    m = Mesh("SM_Fence_Panel_200", 151)
+    _half_posts(m, "Wood_Walnut", 10, 180, cap="Wood_Walnut")
+    m.box("Wood_Walnut", (5, -1, 0), (195, 4, 15), grain=0)                    # gravel board
+    for z in (35, 160):
+        m.box("Wood_Pine", (5, 2, z - 5), (195, 6, z + 5), grain=0)              # rails behind
+    n = 19
+    for i in range(n):
+        x0 = 5 + i * 190 / n
+        y = -1.5 if i % 2 else -0.5
+        m.box("Wood_Pine", (x0, y - 1.6, 15), (x0 + 190 / n + 1.2 * (i < n - 1), y, 178), grain=2)
+    m.box("Wood_Walnut", (5, -4, 178), (195, 5, 181), grain=0)                   # capping rail
+    m.col_box((0, -6, 0), (200, 6, 183))
+    return m
+
+
+def fence_railing():
+    """Black metal railing with spear tops, 200 x 8 x 125 cm section."""
+    m = Mesh("SM_Fence_Railing_200", 152)
+    d = "Steel_Painted_Dark"
+    _half_posts(m, d, 7, 118)
+    for x in (0, 200):
+        m.lathe(d, [(0, 118), (3.2, 118), (3.8, 121), (2.8, 124.5), (0, 125)], seg=14, centre=(x, 0, 0))
+    for z in (12, 104):
+        m.box(d, (3.5, -1.5, z - 2), (196.5, 1.5, z + 2), grain=0)
+    for i in range(16):
+        x = 3.5 + (i + 0.5) * 193 / 16
+        m.cyl(d, (x, 0, 4), (x, 0, 114), 0.9, seg=8)
+        m.lathe(d, [(0, 113), (1.8, 114), (0.4, 120), (0, 120.4)], seg=8, centre=(x, 0, 0))
+    m.col_box((0, -4, 0), (200, 4, 125))
+    return m
+
+
+# ---------------------------------------------------------------- environment: benches and cones
+
+def bench_park():
+    """Park bench with a back, 180 x 66 x 86 cm. Front (where you sit) faces -Y."""
+    m = Mesh("SM_Bench_Park", 153)
+    iron, wood = "Steel_Painted_Dark", "Wood_Oak"
+    frame = [(-27, 0), (-20, 0), (-16, 38), (15, 38), (19, 0), (26, 0), (23, 40), (34, 85), (29, 86),
+             (19, 45), (-23, 45)]
+    for x in (-78, 78):
+        t = Mesh("tmp")
+        side_part(t, iron, frame, 5, r=1.2)
+        m.add_mesh(t, rot_z(90), (x, 0, 0))
+    for i in range(4):                                                        # seat slats
+        y0 = -26 + i * 11
+        m.soft_box(wood, (-90, y0, 45), (90, y0 + 9.5, 48.5), 1.2)
+    ang = math.degrees(math.atan2(11, 34))
+    for i in range(3):                                                        # back slats
+        t = Mesh("tmp")
+        t.soft_box(wood, (-90, -1.6, -5), (90, 1.6, 5), 1.2)
+        zc = 54 + i * 12
+        yc = 21.5 + (zc - 48) * 11 / 34
+        m.add_mesh(t, rot_x(-ang), (0, yc, zc))
+    m.col_box((-90, -27, 0), (90, 22, 49))
+    m.col_box((-90, 18, 44), (90, 36, 88))
+    return m
+
+
+def bench_simple():
+    """Backless bench: wooden top on two concrete blocks, 160 x 42 x 46 cm."""
+    m = Mesh("SM_Bench_Simple", 154)
+    for x in (-58, 58):
+        m.soft_box("Concrete", (x - 18, -18, 0), (x + 18, 18, 40), 2)
+    m.soft_box("Wood_Oak", (-80, -21, 40), (80, 21, 46), 1.5)
+    m.col_box((-80, -21, 0), (80, 21, 46))
+    return m
+
+
+def _cone(name, seed, H, bands):
+    m = Mesh(name, seed)
+    b = H * 0.27                                                              # base half width
+    m.soft_box("Plastic_Orange", (-b, -b, 0), (b, b, 3.5), 1.2)
+    r0, r1 = H * 0.2, H * 0.045
+    rad = lambda z: r0 + (r1 - r0) * (z - 3.5) / (H - 3.5)
+    m.lathe("Plastic_Orange", [(0, 3.5), (r0 + 1.0, 3.5), (r0, 4.5), (r1, H), (r1 * 0.7, H + 0.4), (0, H + 0.4)],
+            seg=28, smooth_deg=30)
+    for z0, z1 in bands:
+        m.lathe("Reflective_White", [(rad(z0) + 0.15, z0), (rad(z1) + 0.15, z1)], seg=28)
+    m.col_box((-b, -b, 0), (b, b, 3.5))
+    m.col_cone(r0, r1, 3.5, H)
+    return m
+
+
+def cone_traffic():
+    """Standard traffic cone, 71 cm tall, two reflective bands."""
+    return _cone("SM_Cone_Traffic", 155, 71.0, ((40, 49), (54, 60)))
+
+
+def cone_traffic_small():
+    """Small traffic cone, 45 cm tall, one reflective band."""
+    return _cone("SM_Cone_Traffic_Small", 156, 45.0, ((24, 31),))
+
+
+# ---------------------------------------------------------------- environment: rocks, tumbleweed
+
+def _rock(name, seed, size, squash):
+    m = Mesh(name, seed)
+    sx, sy, sz = size
+    m.blob("Rock_Grey", (0, 0, sz * 0.35), (sx / 2, sy / 2, sz * squash), lump=0.2, nu=12, nv=8, freq=2.2,
+           flat=True, z_floor=-sz * 0.08, side_poles=True)
+    mn, mx = m.bounds()
+    m.col_ellipsoid(((mn + mx) / 2)[:2].tolist() + [(mn[2] + mx[2]) / 2], ((mx - mn) / 2 * 0.92).tolist(),
+                    seg=10, rings=6)
+    return m
+
+
+def rock_small():
+    """Small rock, about 45 cm. Sits slightly sunk into the ground."""
+    return _rock("SM_Rock_Small", 160, (45, 38, 30), 0.75)
+
+
+def rock_medium():
+    """Medium boulder, about 130 cm."""
+    return _rock("SM_Rock_Medium", 161, (130, 105, 85), 0.7)
+
+
+def rock_large():
+    """Large boulder, about 320 cm: climbable cover."""
+    return _rock("SM_Rock_Large", 162, (320, 250, 200), 0.62)
+
+
+def tumbleweed():
+    """Tumbleweed, about 75 cm across: a tangle of twigs round a ball. Pivot at the
+    centre and round collision, so it rolls when Simulate Physics is on."""
+    m = Mesh("SM_Tumbleweed", 163)
+    rng = m.rng
+    for k in range(70):
+        ax = rng.normal(size=3)
+        ax /= np.linalg.norm(ax)
+        e1 = np.cross(ax, [0.3, 0.5, 0.8])
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(ax, e1)
+        R = rng.uniform(22, 37) if k > 12 else rng.uniform(10, 20)
+        a0 = rng.uniform(0, 2 * math.pi)
+        span = rng.uniform(1.6, 3.6)
+        pts = []
+        for t in np.linspace(0, span, 9):
+            q = R * (math.cos(a0 + t) * e1 + math.sin(a0 + t) * e2) + rng.normal(size=3) * 1.2
+            pts.append(q)
+        for p0, p1 in zip(pts[:-1], pts[1:]):
+            m.cyl("Tumbleweed", p0, p1, rng.uniform(0.3, 0.55), seg=5, caps=False)
+    m.col_ellipsoid((0, 0, 0), (34, 34, 34), seg=10, rings=6)
+    return m
+
+
 # Folder under Meshes/ (mirrored into Content/StudentKit/Meshes in Unreal) -> asset builder
 ASSETS = [
     ("Architecture/Doors", lambda: door_frame("SM_Door_Wood_Frame", "Wood_Walnut")),
@@ -2308,6 +2540,17 @@ ASSETS = [
     ("Environment/Nature", tree_birch),
     ("Environment/Nature", bush_round),
     ("Environment/Nature", bush_hedge),
+    ("Environment/Nature", rock_small),
+    ("Environment/Nature", rock_medium),
+    ("Environment/Nature", rock_large),
+    ("Environment/Nature", tumbleweed),
+    ("Environment/Fences", fence_picket),
+    ("Environment/Fences", fence_panel),
+    ("Environment/Fences", fence_railing),
+    ("Environment/Street", bench_park),
+    ("Environment/Street", bench_simple),
+    ("Environment/Street", cone_traffic),
+    ("Environment/Street", cone_traffic_small),
 ]
 
 # extra preview tiles: (mesh name, slot overrides, label)
@@ -2339,6 +2582,8 @@ PREVIEW_VARIANTS = [
     ("SM_Car_Hatchback", {"Car_Paint_Blue": "Car_Paint_Green"}, "Car_Hatchback: MI_Car_Paint_Green"),
     ("SM_Car_Van", {"Car_Paint_White": "Car_Paint_Silver"}, "Car_Van: MI_Car_Paint_Silver"),
     ("SM_Tree_Oak", {"Leaves_Green": "Leaves_Autumn"}, "Tree_Oak: MI_Leaves_Autumn"),
+    ("SM_Rock_Medium", {"Rock_Grey": "Rock_Sand"}, "Rock_Medium: MI_Rock_Sand"),
+    ("SM_Rock_Large", {"Rock_Grey": "Rock_Dark"}, "Rock_Large: MI_Rock_Dark"),
 ] + [
     ("SM_Drink_SodaCan", {"Drink_Can_Label": v}, f"SodaCan: MI_{v}")
     for v in ("Drink_Can_Label_Blue", "Drink_Can_Label_Green", "Drink_Can_Label_Orange")
