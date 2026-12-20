@@ -679,6 +679,55 @@ def carpet(rng):
                 mask=np.ones((N, N)))
 
 
+def bark(rng):
+    """Tree bark: long vertical ridges split by dark fissures (U = round the trunk,
+    V = up). Tint mask = all, so one set makes brown oak bark and pale birch bark."""
+    ridge = fnoise(rng, 0.55, sx=1, sy=9, hi=90)
+    ridge2 = fnoise(rng, 0.8, sx=1, sy=5, hi=300)
+    patch = fnoise(rng, 2.2)
+    r = ridge + ridge2 * 0.35
+    fiss = smoothstep(-0.6, -1.3, r)                     # deep cracks between ridges
+    marks = smoothstep(2.2, 3.0, fnoise(rng, 1.0, sx=8, sy=1, hi=300))  # short horizontal scars
+    g = 0.80 + ridge2 * 0.03 + patch * 0.04
+    g = g * (1 - 0.7 * fiss) * (1 - 0.4 * marks)
+    bc = np.repeat(g[..., None], 3, axis=-1)
+    h = np.clip(r, -1.5, 1.5) * 0.12 - fiss * 0.15
+    rough = np.clip(0.85 + fiss * 0.1, 0, 1)
+    return dict(bc=bc, h=h, rough=rough, metal=np.zeros((N, N)), ao=1 - fiss * 0.5, mask=np.ones((N, N)))
+
+
+def foliage(rng):
+    """Dense leafy canopy: thousands of overlapping leaves (2-4 cm) over dark gaps.
+    Tint mask = all (tint = leaf colour: green, dark pine, autumn...)."""
+    g = np.full((N, N), 0.12)
+    h = np.zeros((N, N))
+    ao = np.full((N, N), 0.35)
+    n_leaves = 11000
+    for k in range(n_leaves):
+        L = rng.uniform(22, 42)
+        W = L * rng.uniform(0.38, 0.5)
+        a = rng.uniform(0, math.pi)
+        cx, cy = rng.uniform(0, N, 2)
+        R = int(L / 2) + 2
+        ys, xs = np.mgrid[-R:R + 1, -R:R + 1]
+        u = (xs * math.cos(a) + ys * math.sin(a)) / (L / 2)
+        v = (-xs * math.sin(a) + ys * math.cos(a)) / (W / 2)
+        inside = u * u + v * v <= 1
+        if not inside.any():
+            continue
+        iy = (ys + int(cy)) % N
+        ix = (xs + int(cx)) % N
+        layer = k / n_leaves
+        dome = np.sqrt(np.clip(1 - u * u - v * v, 0, 1))
+        shade = rng.uniform(0.6, 1.0) * (0.8 + 0.2 * dome) * (1 - 0.18 * (np.abs(v) < 0.12))  # midrib
+        sel = (iy[inside], ix[inside])
+        g[sel] = shade[inside]
+        h[sel] = layer * 0.6 + dome[inside] * 0.15
+        ao[sel] = 0.55 + 0.45 * layer
+    rough = np.clip(0.65 + (g < 0.2) * 0.3, 0, 1)
+    bc = np.repeat(g[..., None], 3, axis=-1)
+    return dict(bc=bc, h=h, rough=rough, metal=np.zeros((N, N)), ao=ao, mask=np.ones((N, N)))
+
 TEXTURE_SETS = {
     # name: (generator, normal strength, seed, folder under Textures/)
     "Wood_Oak": (wood, 6.0, 11, "Surfaces"),
@@ -700,6 +749,8 @@ TEXTURE_SETS = {
     "Asphalt": (asphalt, 2.5, 35, "Surfaces"),
     "Grass": (grass, 2.0, 36, "Surfaces"),
     "Carpet": (carpet, 2.0, 37, "Surfaces"),
+    "Bark": (bark, 2.5, 38, "Environment/Nature"),
+    "Foliage": (foliage, 2.0, 39, "Environment/Nature"),
     "Coin_Gold": (lambda rng: coin(rng, "gold", 2.6), 0.6, 18, "Props/Coins"),
     "Coin_Silver": (lambda rng: coin(rng, "silver", 2.4), 0.6, 19, "Props/Coins"),
     "CasinoChip": (casino_chip, 0.6, 20, "Props/Coins"),

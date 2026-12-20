@@ -1,15 +1,19 @@
 # UE 5.9 Starter Pack
 
+**Author:** R Leinfellner
+
 Game-ready meshes and materials for Unreal Engine 5 student projects. Everything is built to the Unreal grid (1 unit = 1 cm) and tested in **UE 5.9**.
 
-- **66 meshes:**
+- **78 meshes:**
   - doors, stairs and furniture
-  - props: keys, coins, health, ammo, toy blasters, food and drink, terminals, buttons, exit signs, barrels, crates and cartoon dynamite
-- **127 materials:**
+  - props: keys, coins, health, ammo, toy blasters, food and drink, terminals, buttons, exit signs, barrels, crates, cartoon dynamite and cars
+  - environment: trees, bushes, hedges, lampposts, a dumpster and a wheelie bin
+- **147 materials:**
   - tiling PBR surfaces
   - world-aligned (triplanar) versions for greyboxing
   - procedural HLSL shaders: grid, hologram and pulse glow
 
+![Street props rendered in UE 5.9](StudentKit/Previews/_UE_Street.png)
 ![HLSL and world-aligned materials, rendered in UE 5.9](StudentKit/Previews/_UE_Materials.png)
 
 ## Getting it into Unreal
@@ -29,8 +33,8 @@ The full guide covers naming rules, recolouring, Nanite and writing your own sha
 
 ## Licence
 
-This pack is licensed under the **[Creative Commons Attribution 4.0 International licence (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**. The full text is in `LICENSE`.
+This pack by **R Leinfellner** is licensed under the **[Creative Commons Attribution 4.0 International licence (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**. The full text is in `LICENSE`.
 
 You may use, change and share it for anything, including commercial projects and coursework. The one condition is that you give credit, for example in your game's credits or README:
 
-> UE 5.9 Starter Pack by RLTeachGit (https://github.com/RLTeachGit/UE5.9-StarterPack), licensed under CC BY 4.0.
+> UE 5.9 Starter Pack by R Leinfellner (https://github.com/RLTeachGit/UE5.9-StarterPack), licensed under CC BY 4.0.

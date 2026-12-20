@@ -521,6 +521,77 @@ class Mesh:
                 p["I"] += list(t) if np.dot(g, nsum) >= 0 else [t[0], t[2], t[1]]
             vlen += seglen
 
+    def blob(self, mat, centre, radii, lump=0.12, nu=28, nv=16, freq=3.0):
+        """Lumpy ellipsoid (tree canopies, bushes): a UV sphere pushed in and out by
+        smooth random waves. Smooth welded normals; UVs ~1 UV = 100 cm."""
+        p = self._part(mat)
+        c = np.asarray(centre, float)
+        rad = np.asarray(radii, float)
+        waves = [(self.rng.normal(size=3), self.rng.uniform(0, 2 * math.pi)) for _ in range(6)]
+        rows = []
+        for j in range(nv + 1):
+            th = math.pi * j / nv - math.pi / 2
+            row = []
+            for i in range(nu + 1):
+                ph = 2 * math.pi * i / nu
+                d = np.array([math.cos(th) * math.cos(ph), math.cos(th) * math.sin(ph), math.sin(th)])
+                k = 1 + lump * sum(math.sin(freq * float(np.dot(w, d)) + o) for w, o in waves) / 3
+                row.append(c + d * rad * k)
+            rows.append(row)
+        r_avg = float(rad.mean())
+        base = len(p["P"])
+        idx = {}
+        for j in range(nv + 1):
+            for i in range(nu + 1):
+                idx[j, i] = base + j * (nu + 1) + i
+                p["P"].append(rows[j][i])
+                p["UV"].append((2 * math.pi * i / nu * r_avg / 100, math.pi * j / nv * r_avg / 100))
+                p["N"].append(np.zeros(3))
+        tris = []
+        for j in range(nv):
+            for i in range(nu):
+                a, b, cc, d = idx[j, i], idx[j, i + 1], idx[j + 1, i + 1], idx[j + 1, i]
+                tris += [(a, b, cc), (a, cc, d)]
+        P = p["P"]
+        acc = {}
+        for t in tris:
+            g = np.cross(P[t[1]] - P[t[0]], P[t[2]] - P[t[0]])
+            if np.linalg.norm(g) < 1e-9:
+                continue
+            if np.dot(g, (P[t[0]] + P[t[1]] + P[t[2]]) / 3 - c) < 0:
+                t = (t[0], t[2], t[1])
+                g = -g
+            p["I"] += list(t)
+            for v in t:
+                key = tuple(np.round(P[v], 3))
+                acc[key] = acc.get(key, np.zeros(3)) + g
+        for v in range(base, len(P)):
+            n = acc.get(tuple(np.round(P[v], 3)), P[v] - c)
+            p["N"][v] = n / (np.linalg.norm(n) + 1e-12)
+
+    def frustum(self, mat, bot, top):
+        """Tapered box: bot = (x0, x1, y0, y1, z0), top = (x0, x1, y0, y1, z1)."""
+        (a0, a1, b0, b1, z0), (c0, c1, d0, d1, z1) = bot, top
+        V = np.array([(a0, b0, z0), (a1, b0, z0), (a1, b1, z0), (a0, b1, z0),
+                      (c0, d0, z1), (c1, d0, z1), (c1, d1, z1), (c0, d1, z1)], float)
+        cen = V.mean(0)
+        for f in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+            pts = V[list(f)]
+            n = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+            if np.linalg.norm(n) < 1e-9:
+                n = np.cross(pts[2] - pts[0], pts[3] - pts[0])
+            n /= np.linalg.norm(n)
+            if np.dot(n, pts.mean(0) - cen) < 0:
+                n = -n
+            self.quad_world(mat, pts, n)
+
+    def col_prism_xz(self, outline, y0, y1):
+        """Convex collision from a convex X/Z side outline pushed across Y."""
+        n = len(outline)
+        v = [(x, y0, z) for x, z in outline] + [(x, y1, z) for x, z in outline]
+        f = [list(range(n)), list(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+        self.col_hull(v, f)
+
     def add_mesh(self, other, rot=None, offset=(0, 0, 0)):
         """Copy another Mesh in, rotated (3x3 matrix) then moved."""
         R = np.eye(3) if rot is None else np.asarray(rot, float)
@@ -1908,6 +1979,255 @@ def drink_coffee_mug():
     return m
 
 
+# ---------------------------------------------------------------- props: vehicles
+
+def _arch_outline(L, z_bot, wheels, r_arch, z_axle, front, rear):
+    """Car side profile (X = length, front at +X, Z up) with round wheel arches cut
+    into the sill. front/rear = the outline above the sill, listed front-to-back."""
+    pts = [(-L / 2, z_bot)]
+    for xc in sorted(wheels):
+        pts += [(xc - r_arch, z_bot), (xc - r_arch, z_axle)]
+        pts += [(xc + r_arch * math.cos(math.radians(a)), z_axle + r_arch * math.sin(math.radians(a)))
+                for a in range(165, 0, -15)]
+        pts += [(xc + r_arch, z_axle), (xc + r_arch, z_bot)]
+    pts += [(L / 2, z_bot)] + front + rear
+    return pts
+
+
+def _car(name, seed, paint, L, W, wheels, r_wheel, upper, cabin, roof, lights_z, tail_z, belt):
+    """Stylised toy-like car. Nose at +X (Unreal's forward). Pivot on the ground,
+    centred. Separate slots: paint, windows, tyres, trim, head/tail lights."""
+    m = Mesh(name, seed)
+    z_axle, z_bot = r_wheel, r_wheel * 0.72
+    body = _arch_outline(L, z_bot, wheels, r_wheel + 4, z_axle, upper[0], upper[1])
+    side_part(m, paint, body, W, r=5)
+    side_part(m, "Car_Window", cabin, W - 18, r=4)                          # glasshouse
+    side_part(m, paint, roof, W - 14, r=3)                                    # roof
+    hw = W / 2
+    for xc in wheels:                                                         # wheels
+        for sy in (-1, 1):
+            y_in, y_out = sy * (hw - 26), sy * (hw - 2)
+            m.cyl("Rubber_Black", (xc, y_in, z_axle), (xc, y_out, z_axle), r_wheel, seg=28)
+            m.cyl("Metal_Silver", (xc, y_out, z_axle), (xc, y_out + sy * 0.8, z_axle), r_wheel * 0.55, seg=20)
+            m.cyl("Plastic_Black", (xc, y_out + sy * 0.8, z_axle), (xc, y_out + sy * 1.4, z_axle), r_wheel * 0.18,
+                  seg=12)
+    xf, xr = upper[0][0][0], upper[1][-1][0]                                 # front / rear faces
+    m.soft_box("Plastic_Black", (xf - 6, -hw + 1, z_bot - 2), (xf + 5, hw - 1, z_bot + 15), 4)   # bumpers
+    m.soft_box("Plastic_Black", (xr - 5, -hw + 1, z_bot - 2), (xr + 6, hw - 1, z_bot + 15), 4)
+    m.soft_box("Plastic_Black", (xf - 2, -hw * 0.36, lights_z - 18), (xf + 2.5, hw * 0.36, lights_z - 2), 2)  # grille
+    for sy in (-1, 1):
+        y0, y1 = sorted((sy * hw * 0.5, sy * (hw - 7)))
+        m.soft_box("Light_Head", (xf - 2, y0, lights_z - 6), (xf + 3, y1, lights_z + 6), 2.5)
+        m.soft_box("Light_Tail", (xr - 3, y0, tail_z - 7), (xr + 2, y1, tail_z + 7), 2.5)
+        y0, y1 = sorted((sy * (hw - 2), sy * (hw + 10)))                         # mirrors
+        m.soft_box(paint, (cabin[0][0] - 20, y0, belt + 3), (cabin[0][0] - 6, y1, belt + 15), 3)
+        for x in (cabin[0][0] - 50, (cabin[0][0] + cabin[-1][0]) / 2 - 30):       # door handles
+            yy0, yy1 = sorted((sy * hw, sy * (hw + 1.2)))
+            m.box("Plastic_Black", (x - 7, yy0, belt - 9), (x + 7, yy1, belt - 6))
+    zt = max(z for _, z in roof)
+    m.col_box((xr - 4, -hw - 2, 0), (xf + 4, hw + 2, belt))
+    m.col_prism_xz(_convex_hull_2d(cabin + roof), -hw + 8, hw - 8)
+    return m
+
+
+def car_sedan():
+    """Four-door saloon, 430 x 180 x 146 cm."""
+    L = 430
+    upper = ([(L / 2 + 4, 34), (L / 2 + 4, 66), (L / 2 - 6, 80), (110, 90)],
+             [(-150, 90), (-L / 2 + 4, 88), (-L / 2 - 2, 74), (-L / 2 - 2, 34)])
+    cabin = [(118, 88), (40, 138), (-85, 138), (-158, 88)]
+    roof = [(41, 136), (-87, 136), (-84, 145), (37, 145)]
+    return _car("SM_Car_Sedan", 120, "Car_Paint_Red", L, 180, (-135, 135), 33, upper, cabin, roof, 70, 76, 89)
+
+
+def car_hatchback():
+    """Small hatchback, 380 x 172 x 148 cm."""
+    L = 380
+    upper = ([(L / 2 + 4, 34), (L / 2 + 4, 66), (L / 2 - 6, 80), (95, 90)],
+             [(-L / 2 + 6, 92), (-L / 2 - 2, 80), (-L / 2 - 2, 34)])
+    cabin = [(103, 88), (30, 140), (-150, 140), (-L / 2 + 2, 90)]
+    roof = [(31, 138), (-152, 138), (-149, 147), (27, 147)]
+    return _car("SM_Car_Hatchback", 121, "Car_Paint_Blue", L, 172, (-118, 120), 31, upper, cabin, roof, 70, 84, 90)
+
+
+def car_van():
+    """Delivery van, 480 x 196 x 214 cm: solid cargo box, cab windows up front."""
+    L = 480
+    upper = ([(L / 2 + 4, 38), (L / 2 + 4, 84), (L / 2 - 10, 104), (195, 112), (112, 112), (112, 214),
+              (-L / 2 + 6, 214)],
+             [(-L / 2 - 2, 204), (-L / 2 - 2, 38)])
+    cabin = [(198, 110), (134, 200), (106, 200), (106, 110)]
+    roof = [(138, 198), (106, 198), (106, 212), (126, 212)]
+    m = _car("SM_Car_Van", 122, "Car_Paint_White", L, 196, (-150, 150), 36, upper, cabin, roof, 82, 120, 112)
+    m.box("Plastic_Black", (-L / 2 - 2.8, -0.6, 44), (-L / 2 - 1.6, 0.6, 208))          # rear door split
+    for sy in (-1, 1):
+        y0, y1 = sorted((sy * 92, sy * 60))
+        m.box("Plastic_Black", (-L / 2 - 3, y0, 150), (-L / 2 - 1.6, y1, 152))         # door handle-ish trim
+    m.collision = []
+    m.col_box((-L / 2 - 4, -100, 0), (L / 2 + 6, 100, 214))
+    return m
+
+
+# ---------------------------------------------------------------- environment: street
+
+def dumpster():
+    """Large wheeled waste bin (skip/dumpster), 200 x 122 x 130 cm, front at -Y.
+    Two lids, fork pockets, four casters."""
+    m = Mesh("SM_Dumpster", 130)
+    body = Mesh("tmp")
+    # profile in (Y, Z): sloped front, near-vertical back
+    body.extrude("Steel_Painted_Green", round_poly([(-50, 16), (54, 16), (60, 122), (-61, 122)], 4),
+                 -98, 98, smooth_deg=20)
+    m.add_mesh(body, np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]]))
+    m.soft_box("Steel_Painted_Green", (-101, -63, 116), (101, 63, 124), 2)                 # top rim
+    for x0, x1, tilt in ((-99, -1, 0), (1, 99, 0)):                                         # lids
+        m.soft_box("Plastic_Black", (x0, -64, 124), (x1, 64, 129), 2)
+        for x in (x0 + 25, x1 - 25):
+            m.soft_box("Plastic_Black", (x - 6, -67, 125), (x + 6, -63, 128), 1)          # lid grips
+    m.cyl("Steel_Brushed", (-100, 64, 124), (100, 64, 124), 2.2, seg=12)                  # hinge bar
+    for sx in (-1, 1):
+        m.cyl("Steel_Brushed", (sx * 98, 0, 95), (sx * 108, 0, 95), 5, seg=16)             # lifting pins
+        m.soft_box("Steel_Painted_Dark", (sx * 99 - 2, -40, 30), (sx * 99 + 2, 40, 42), 1)   # fork pockets
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x, y = sx * 82, sy * 40 + (4 if sy > 0 else 0)
+            m.box("Steel_Painted_Dark", (x - 6, y - 6, 12), (x + 6, y + 6, 16))
+            m.box("Steel_Painted_Dark", (x - 5, y - 1, 6), (x + 5, y + 1, 13))
+            m.cyl("Rubber_Black", (x - 3, y, 6), (x + 3, y, 6), 6, seg=16)
+    m.col_hull([(-100, -50, 0), (100, -50, 0), (100, 56, 0), (-100, 56, 0),
+                (-102, -65, 130), (102, -65, 130), (102, 66, 130), (-102, 66, 130)],
+               [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+    return m
+
+
+def bin_wheelie():
+    """Wheelie bin, 60 x 74 x 107 cm. Front at -Y, wheels and handle at the back."""
+    m = Mesh("SM_Bin_Wheelie", 131)
+    m.frustum("Plastic_Green", (-25, 25, -29, 27, 4), (-29, 29, -35, 31, 100))
+    m.soft_box("Plastic_Green", (-30.5, -36.5, 96), (30.5, 32, 101), 1.5)                  # rim
+    m.soft_box("Plastic_Green", (-31, -38, 101), (31, 33, 105), 2)                         # lid
+    m.soft_box("Plastic_Green", (-14, -39.5, 99), (14, -36, 104), 1.5)                     # lid lip
+    m.cyl("Plastic_Black", (-24, 37, 101), (24, 37, 101), 2.0, seg=12)                    # handle
+    for sx in (-1, 1):
+        m.box("Plastic_Green", (sx * 24 - 2, 30, 96), (sx * 24 + 2, 37, 102))
+    m.box("Plastic_Green", (-27, 24, 4), (27, 32, 22))                                     # axle housing
+    m.cyl("Steel_Brushed", (-33, 30, 11), (33, 30, 11), 1.2, seg=10)
+    for sx in (-1, 1):
+        m.cyl("Rubber_Black", (sx * 27, 30, 11), (sx * 33, 30, 11), 11, seg=20)
+        m.cyl("Plastic_Grey", (sx * 33, 30, 11), (sx * 33.6, 30, 11), 6, seg=14)
+    m.box("Plastic_Black", (-20, -30, 0), (20, -24, 4))                                    # front foot
+    m.col_box((-31, -39, 0), (33, 38, 105))
+    return m
+
+
+def lamppost_street():
+    """Street light, 600 cm, arm and lamp head pointing +X. Lamp glows (MI_Light_Lamp)."""
+    m = Mesh("SM_Lamppost_Street", 132)
+    d = "Steel_Painted_Dark"
+    m.lathe(d, [(0, 0), (16, 0), (16, 4), (13, 6), (13, 60), (10, 66), (8, 70), (6.5, 560), (5.5, 600), (0, 600)],
+            seg=24, smooth_deg=40)
+    arc = [(5 + 60 * (1 - math.cos(math.radians(a))) * 0.9, 0, 560 + 45 * math.sin(math.radians(a)))
+           for a in range(0, 91, 15)]
+    arc += [(arc[-1][0] + 70, 0, arc[-1][2] - 2)]
+    m.tube(d, arc, 3.5, seg=12)
+    hx = arc[-1][0]
+    m.soft_box(d, (hx - 15, -20, 595), (hx + 60, 20, 612), 5)                               # lamp head
+    m.soft_box("Light_Lamp", (hx - 8, -15, 591), (hx + 52, 15, 597), 2)                     # glowing lens
+    m.col_cyl(16, 0, 600)
+    return m
+
+
+def lamppost_park():
+    """Old-style park lamp, 390 cm, lantern on top glows (MI_Light_Lamp)."""
+    m = Mesh("SM_Lamppost_Park", 133)
+    d = "Steel_Painted_Dark"
+    m.lathe(d, [(0, 0), (22, 0), (22, 8), (17, 12), (15, 40), (10, 48), (9, 60), (7, 70), (5.5, 300), (8, 304),
+                (9, 310), (11, 312), (0, 312)], seg=24, smooth_deg=40)
+    m.lathe("Light_Lamp", [(0, 312), (10, 312), (16, 335), (18, 350), (0, 350)], seg=16, smooth_deg=20)
+    m.lathe(d, [(0, 348), (21, 348), (21, 352), (14, 362), (4, 374), (3, 382), (4.5, 386), (0, 390)],
+            seg=16, smooth_deg=30)
+    for k in range(4):                                                          # lantern frame
+        a = math.radians(45 + 90 * k)
+        p0 = (11 * math.cos(a), 11 * math.sin(a), 312)
+        p1 = (18.6 * math.cos(a), 18.6 * math.sin(a), 349)
+        m.cyl(d, p0, (16.8 * math.cos(a), 16.8 * math.sin(a), 336), 0.9, seg=8)
+        m.cyl(d, (16.8 * math.cos(a), 16.8 * math.sin(a), 336), p1, 0.9, seg=8)
+    m.col_cyl(22, 0, 390)
+    return m
+
+
+# ---------------------------------------------------------------- environment: nature
+
+def _trunk(m, bark, r0, r1, h, flare=1.6):
+    m.lathe(bark, [(0, -5), (r0 * flare, -5), (r0 * flare, 0), (r0 * 1.15, 18), (r0, 40), (r1, h), (0, h)],
+            seg=16, smooth_deg=50)
+
+
+def _branch(m, bark, p0, p1, r):
+    m.cyl(bark, p0, p1, r, seg=10)
+
+
+def tree_oak():
+    """Broadleaf tree, about 620 cm tall, 520 cm wide. Trunk-only collision."""
+    m = Mesh("SM_Tree_Oak", 140)
+    _trunk(m, "Bark_Brown", 24, 13, 380)
+    for a, z, L in ((20, 240, 150), (150, 280, 140), (260, 300, 130), (330, 220, 120)):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        _branch(m, "Bark_Brown", (0, 0, z), (ca * L, sa * L, z + L * 0.9), 8)
+    m.blob("Leaves_Green", (0, 0, 430), (200, 200, 150), lump=0.10)
+    for a, rr, z, R in ((20, 150, 410, 120), (100, 140, 450, 110), (180, 160, 400, 115), (260, 150, 440, 120),
+                        (320, 130, 390, 105), (60, 70, 520, 115), (220, 80, 510, 110)):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        m.blob("Leaves_Green", (ca * rr, sa * rr, z), (R, R, R * 0.85), lump=0.12)
+    m.col_cyl(26, 0, 320, seg=10)
+    return m
+
+
+def tree_pine():
+    """Conifer, about 760 cm tall, 360 cm wide: stacked cones. Trunk-only collision."""
+    m = Mesh("SM_Tree_Pine", 141)
+    _trunk(m, "Bark_Brown", 18, 6, 700, flare=1.4)
+    tiers = [(120, 330, 180), (250, 440, 150), (370, 550, 118), (480, 650, 88), (580, 760, 58)]
+    for z0, z1, R in tiers:
+        prof = [(0, z0), (R * 0.55, z0 - 4), (R, z0 + 12), (R * 0.93, z0 + 22)]
+        prof += [(R * (1 - t) * 0.93, z0 + 22 + (z1 - z0 - 22) * t) for t in (0.35, 0.7)] + [(0, z1)]
+        m.lathe("Leaves_Dark", prof, seg=12, smooth_deg=70)
+    m.col_cyl(20, 0, 300, seg=10)
+    return m
+
+
+def tree_birch():
+    """Slim silver birch, about 700 cm tall, 320 cm wide. Trunk-only collision."""
+    m = Mesh("SM_Tree_Birch", 142)
+    _trunk(m, "Bark_Birch", 13, 6, 560, flare=1.3)
+    _branch(m, "Bark_Birch", (0, 0, 330), (90, 30, 470), 5)
+    _branch(m, "Bark_Birch", (0, 0, 380), (-80, -40, 520), 4.5)
+    for c, R in (((0, 0, 600), (120, 120, 110)), ((95, 40, 500), (90, 90, 95)), ((-85, -45, 540), (85, 85, 95)),
+                 ((20, -70, 450), (75, 75, 80)), ((-30, 70, 470), (70, 70, 80))):
+        m.blob("Leaves_Light", c, R, lump=0.14)
+    m.col_cyl(14, 0, 300, seg=10)
+    return m
+
+
+def bush_round():
+    """Round shrub, about 160 x 140 x 105 cm."""
+    m = Mesh("SM_Bush_Round", 143)
+    m.blob("Leaves_Green", (0, 0, 50), (65, 60, 55), lump=0.12)
+    for a, R in ((30, 42), (150, 45), (260, 40)):
+        ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
+        m.blob("Leaves_Green", (ca * 45, sa * 40, 38), (R, R, R * 0.85), lump=0.14)
+    m.col_box((-75, -65, 0), (75, 65, 100))
+    return m
+
+
+def bush_hedge():
+    """Trimmed box hedge, 200 x 70 x 110 cm. Tile them end to end along X."""
+    m = Mesh("SM_Bush_Hedge", 144)
+    m.soft_box("Leaves_Dark", (-100, -35, 0), (100, 35, 110), 14, steps=4)
+    m.col_box((-100, -35, 0), (100, 35, 110))
+    return m
+
+
 # Folder under Meshes/ (mirrored into Content/StudentKit/Meshes in Unreal) -> asset builder
 ASSETS = [
     ("Architecture/Doors", lambda: door_frame("SM_Door_Wood_Frame", "Wood_Walnut")),
@@ -1976,6 +2296,18 @@ ASSETS = [
     ("Props/Drinks", drink_soda_can),
     ("Props/Drinks", drink_water_bottle),
     ("Props/Drinks", drink_coffee_mug),
+    ("Props/Vehicles", car_sedan),
+    ("Props/Vehicles", car_hatchback),
+    ("Props/Vehicles", car_van),
+    ("Environment/Street", dumpster),
+    ("Environment/Street", bin_wheelie),
+    ("Environment/Street", lamppost_street),
+    ("Environment/Street", lamppost_park),
+    ("Environment/Nature", tree_oak),
+    ("Environment/Nature", tree_pine),
+    ("Environment/Nature", tree_birch),
+    ("Environment/Nature", bush_round),
+    ("Environment/Nature", bush_hedge),
 ]
 
 # extra preview tiles: (mesh name, slot overrides, label)
@@ -2002,6 +2334,11 @@ PREVIEW_VARIANTS = [
     ("SM_Locker_Bank3", {"Steel_Painted_Blue": "Steel_Painted_Red"}, "Locker_Bank3: Steel_Painted_Red"),
     ("SM_Barrel_Red", {"Steel_Painted_Red": "Steel_Painted_Yellow"}, "Barrel_Red: Steel_Painted_Yellow"),
     ("SM_Barrel_Red", {"Steel_Painted_Red": "Steel_Painted_Olive"}, "Barrel_Red: Steel_Painted_Olive"),
+] + [
+    ("SM_Car_Sedan", {"Car_Paint_Red": "Car_Paint_Yellow"}, "Car_Sedan: MI_Car_Paint_Yellow"),
+    ("SM_Car_Hatchback", {"Car_Paint_Blue": "Car_Paint_Green"}, "Car_Hatchback: MI_Car_Paint_Green"),
+    ("SM_Car_Van", {"Car_Paint_White": "Car_Paint_Silver"}, "Car_Van: MI_Car_Paint_Silver"),
+    ("SM_Tree_Oak", {"Leaves_Green": "Leaves_Autumn"}, "Tree_Oak: MI_Leaves_Autumn"),
 ] + [
     ("SM_Drink_SodaCan", {"Drink_Can_Label": v}, f"SodaCan: MI_{v}")
     for v in ("Drink_Can_Label_Blue", "Drink_Can_Label_Green", "Drink_Can_Label_Orange")
@@ -2135,7 +2472,7 @@ def label_font(px):
 def sheet_key(folder):
     """One contact sheet per top folder; Props gets one per kind (Props_Keys...)."""
     parts = folder.split("/")
-    return "_".join(parts[:2]) if parts[0] == "Props" else parts[0]
+    return "_".join(parts[:2]) if parts[0] in ("Props", "Environment") else parts[0]
 
 
 def contact_sheet(shots, path, cols=4, cell=420):
@@ -2151,9 +2488,13 @@ def contact_sheet(shots, path, cols=4, cell=420):
 
 
 def main():
+    keep = {f.name: f.read_bytes() for f in PREVIEW_DIR.glob("_UE_*.png")}  # Unreal renders: not ours to delete
     for d in (MESH_DIR, PREVIEW_DIR):  # generated output: rebuilt from scratch
         if d.exists():
             shutil.rmtree(d)
+    PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    for name, data in keep.items():
+        (PREVIEW_DIR / name).write_bytes(data)
     if "--no-tex" in sys.argv:
         tex = textures.load_all(TEX_DIR)
     else:

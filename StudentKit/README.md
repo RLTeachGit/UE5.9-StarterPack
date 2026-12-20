@@ -1,6 +1,8 @@
 # Student Kit: game-ready meshes and materials for UE5
 
-This pack has 66 static meshes, 26 PBR texture sets and 127 ready-made materials, including world-aligned and HLSL procedural materials for general use. Every piece is built to the standard Unreal grid (1 unit = 1 cm). It is free to use and change under **CC BY 4.0**; just give credit (see [Licence](#licence)). Tested in **Unreal Engine 5.9**.
+**Author:** R Leinfellner
+
+This pack has 78 static meshes, 28 PBR texture sets and 147 ready-made materials, including world-aligned and HLSL procedural materials for general use. Every piece is built to the standard Unreal grid (1 unit = 1 cm). It is free to use and change under **CC BY 4.0**; just give credit (see [Licence](#licence)). Tested in **Unreal Engine 5.9**.
 
 ![Architecture](Previews/_Sheet_Architecture.png)
 ![Furniture](Previews/_Sheet_Furniture.png)
@@ -17,6 +19,10 @@ This pack has 66 static meshes, 26 PBR texture sets and 127 ready-made materials
 ![Barrels](Previews/_Sheet_Props_Barrels.png)
 ![Crates](Previews/_Sheet_Props_Crates.png)
 ![Explosives](Previews/_Sheet_Props_Explosives.png)
+![Vehicles](Previews/_Sheet_Props_Vehicles.png)
+![Street](Previews/_Sheet_Environment_Street.png)
+![Nature](Previews/_Sheet_Environment_Nature.png)
+![The street props rendered in UE 5.9](Previews/_UE_Street.png)
 ![Material library](Previews/_Sheet_Materials.png)
 ![HLSL and world-aligned materials, rendered in UE 5.9](Previews/_UE_Materials.png)
 
@@ -49,6 +55,8 @@ StudentKit/
 ├── Meshes/
 │   ├── Architecture/Doors/        SM_Door_*        (frame + swinging leaf)
 │   ├── Architecture/Stairs/       SM_Stairs_*
+│   ├── Environment/Nature/        SM_Tree_*, SM_Bush_*
+│   ├── Environment/Street/        SM_Dumpster, SM_Bin_*, SM_Lamppost_*
 │   ├── Furniture/Beds/            SM_Bed_*
 │   ├── Furniture/Chairs/          SM_Chair_*
 │   ├── Furniture/Desks/           SM_Desk_*
@@ -68,8 +76,10 @@ StudentKit/
 │   ├── Props/Keys/                SM_Key_*
 │   ├── Props/Signs/               SM_Sign_*
 │   ├── Props/Terminals/           SM_Terminal_*
+│   ├── Props/Vehicles/            SM_Car_*  (static prop cars)
 │   └── Props/Weapons/             SM_Weapon_Toy*  (toy blasters)
 ├── Textures/
+│   ├── Environment/Nature/        bark and leaves
 │   ├── Surfaces/                  tiling materials (wood, steel, plastic, metal, fabric, cardboard, hazard stripes…)
 │   ├── Props/Coins/               coin and chip face artwork
 │   ├── Props/Drinks/              soda can label artwork
@@ -88,7 +98,7 @@ In Unreal this becomes:
 |---|---|
 | `Meshes/<same folders as above>` | the static meshes |
 | `Textures/<same folders as above>` | the textures |
-| `Materials/Surfaces`, `Materials/Props`, `Materials/Furniture` and their subfolders | the `MI_` material instances you use and edit |
+| `Materials/Surfaces`, `Materials/Props`, `Materials/Environment` and their subfolders | the `MI_` material instances you use and edit |
 | `Materials/WorldAligned` | `MI_WA_*`: world-aligned versions of the main surfaces |
 | `Materials/Procedural` | `MI_Proc_*`: HLSL materials with no textures (grid, hologram, pulse glow) |
 | `Materials/Master` | the parent materials: `M_StudentKit_Master`, `_Glass`, `_WorldAligned` and the `M_Proc_*` HLSL masters |
@@ -266,6 +276,47 @@ Like the health and ammo pickups, these are real-world size with the **pivot at 
   - **Recolouring:** the red barrel uses `MI_Steel_Painted_Red`. Swap in `_Yellow`, `_Blue` or `_Olive`.
 - **Dynamite:** the spark on the fuse uses `MI_Dynamite_Spark`, which glows. Set its **Glow** to 0 for an unlit fuse. It's deliberately a chunky cartoon prop, like the toy blasters.
 
+### Props: vehicles
+
+| Mesh | Size (cm) | Collision | Default paint |
+|---|---|---|---|
+| `SM_Car_Sedan` | 446 × 200 × 145 | body + cabin | `MI_Car_Paint_Red` |
+| `SM_Car_Hatchback` | 396 × 192 × 147 | body + cabin | `MI_Car_Paint_Blue` |
+| `SM_Car_Van` | 496 × 216 × 214 | box | `MI_Car_Paint_White` |
+
+- **Static props:** these are scenery, not driveable vehicles. The wheels are part of the mesh.
+- **Facing:** the nose points along **+X**, Unreal's forward direction. The pivot is on the ground at the centre.
+- **Paint:** swap the paint slot to any `MI_Car_Paint_*`: Red, Blue, White, Yellow, Green, Black or Silver.
+- **Lights:** headlights (`MI_Light_Head`) and tail lights (`MI_Light_Tail`) glow. Set their **Glow** to 0 for a parked car.
+- **Windows:** opaque dark glass (`MI_Car_Window`), so Nanite stays on and they look the same from every angle.
+
+### Environment: street
+
+| Mesh | Size (cm) | Collision | Notes |
+|---|---|---|---|
+| `SM_Dumpster` | 216 × 133 × 129 | sloped box | two lids, fork pockets, casters; `MI_Steel_Painted_Green` |
+| `SM_Bin_Wheelie` | 67 × 81 × 105 | box | handle and wheels at the back; `MI_Plastic_Green` |
+| `SM_Lamppost_Street` | 600 tall, arm 200 | pole | arm points **+X**: rotate it to hang over the road |
+| `SM_Lamppost_Park` | 390 tall | pole | old-style lantern |
+
+- **Lamps:** both lamps use `MI_Light_Lamp`, which glows warm white. Set **Glow** to 0 for daytime.
+- **Lighting a street:** the glow only makes the lamp look lit. To light the ground too, add a **Spot Light** (street) or **Point Light** (park) just under the lamp.
+
+### Environment: nature
+
+| Mesh | Size (cm) | Collision | Notes |
+|---|---|---|---|
+| `SM_Tree_Oak` | 540 × 514 × 625 | trunk only | broadleaf tree with a lumpy canopy |
+| `SM_Tree_Pine` | 360 × 360 × 765 | trunk only | stacked-cone conifer |
+| `SM_Tree_Birch` | 372 × 300 × 704 | trunk only | slim white trunk |
+| `SM_Bush_Round` | 170 × 146 × 116 | box | round shrub |
+| `SM_Bush_Hedge` | 200 × 70 × 110 | box | trimmed hedge; place them every 200 cm along X for a long hedge |
+
+- **Collision:** trees only block at the trunk, so players can walk under the branches. Bushes and hedges are solid.
+- **Seasons:** swap the leaves to `MI_Leaves_Autumn` for orange trees. `MI_Leaves_Green`, `_Dark` and `_Light` are the summer shades.
+- **Bark:** comes in `MI_Bark_Brown` and `MI_Bark_Birch`.
+- **Forests:** these are solid stylised meshes, not foliage cards, so they're cheap to draw. For a whole forest, paint them with Unreal's **Foliage** tool (Shift+3). Turn on **Random Yaw** and a scale range of 0.8–1.2 so the trees don't all look identical.
+
 ## Changing colours and the look
 
 Every material is an instance of one master material. Open any `MI_` asset and adjust these parameters:
@@ -422,8 +473,8 @@ Previews and contact sheets are rebuilt automatically.
 
 ## Licence
 
-This pack is licensed under the **[Creative Commons Attribution 4.0 International licence (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**. The full text is in `LICENSE.txt`.
+This pack by **R Leinfellner** is licensed under the **[Creative Commons Attribution 4.0 International licence (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)**. The full text is in `LICENSE.txt`.
 
 You may use, change and share it for anything, including commercial projects and coursework. The one condition is that you give credit, for example in your game's credits or README:
 
-> UE 5.9 Starter Pack by RLTeachGit (https://github.com/RLTeachGit/UE5.9-StarterPack), licensed under CC BY 4.0.
+> UE 5.9 Starter Pack by R Leinfellner (https://github.com/RLTeachGit/UE5.9-StarterPack), licensed under CC BY 4.0.
