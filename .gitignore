@@ -1,0 +1,6 @@
+# Release downloads (attached to GitHub Releases, not committed)
+*.zip
+# OS / Python clutter
+.DS_Store
+__pycache__/
+*.pyc
